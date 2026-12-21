@@ -4,6 +4,7 @@ import { USER_AGENT, DELAY_MS, sleep } from './http.js';
 export const LB_PAGE = 'https://www.leapingbunny.org/Web/Shopping-Guide/Brands.aspx';
 export const LB_ENDPOINT = 'https://www.leapingbunny.org/api/Query';
 export const LB_QUERY = '$/_LeapingBunny/Shopping Guide/List of Brands';
+export const LB_ENDPOINT_MISSING_CODE = 'lb_endpoint_missing';
 export const LB_DETAIL_URL = 'https://www.leapingbunny.org/ShopBrandDetail?BrandId=';
 const PAGE_SIZE = 50; // what the site's own page uses
 
@@ -39,7 +40,10 @@ export async function fetchLeapingBunny({
     await sleep(delayMs);
     const qs = new URLSearchParams({ QueryName: LB_QUERY, limit: String(limit), offset: String(offset) });
     const res = await fetchImpl(`${LB_ENDPOINT}?${qs}`, { headers });
-    if (!res.ok) throw new Error(`Leaping Bunny offset ${offset}: HTTP ${res.status}`);
+    if (!res.ok) {
+      const code = res.status === 404 ? LB_ENDPOINT_MISSING_CODE : undefined;
+      throw Object.assign(new Error(`Leaping Bunny offset ${offset}: HTTP ${res.status}`), { status: res.status, code });
+    }
     const body = await res.json();
     const batch = body?.Items?.$values;
     if (!Array.isArray(batch)) throw new Error(`Leaping Bunny offset ${offset}: unexpected response`);

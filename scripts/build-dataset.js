@@ -1,7 +1,7 @@
 // Dataset build: pure function from raw Source responses to a dataset (or a thrown validation error).
 import { decodeEntities, normalizeName } from '../src/normalize.js';
 import { SOURCES, SOURCE_LABELS } from '../src/labels.js';
-import { LB_DETAIL_URL } from './fetch-lb.js';
+import { LB_DETAIL_URL, LB_ENDPOINT_MISSING_CODE } from './fetch-lb.js';
 
 export const CFK_PRIVATE_CODE = 'cfk_rest_private';
 const KNOWN_STATUSES = new Set(['Yes', 'No', 'Grey Area']);
@@ -171,6 +171,13 @@ export function reuseCfk(previous) {
   return entries.length ? { reused: entries } : null;
 }
 
+// Leaping Bunny entries taken from a previous dataset, for when its brand list endpoint is gone (HTTP 404).
+// The entries keep their original `fetched_at`, `certified_since` and `categories`.
+export function reuseLb(previous) {
+  const entries = previous?.brands?.map((b) => b.sources?.lb).filter(Boolean) ?? [];
+  return entries.length ? { reused: entries } : null;
+}
+
 export function buildDataset({ generatedAt, cfk, lb, cfi, lbDetails = {}, aliases }) {
   const warnings = [];
   const brands = [];
@@ -182,7 +189,12 @@ export function buildDataset({ generatedAt, cfk, lb, cfi, lbDetails = {}, aliase
     addCfkBrands(brands, cfk, warnings);
   }
   const counts = { cfk: brands.length };
-  if (lb) {
+  let lbStale;
+  if (lb?.reused) {
+    mergeSource(brands, 'lb', { items: lb.reused }, (entry) => entry, warnings);
+    counts.lb = lb.reused.length;
+    lbStale = { reason: LB_ENDPOINT_MISSING_CODE, data_date: lb.reused.map((e) => e.fetched_at).sort()[0] };
+  } else if (lb) {
     mergeSource(brands, 'lb', lb, (item, raw) => lbEntry(item, raw, lbDetails[item.BrandId]), warnings);
     counts.lb = lb.items.length;
   }
@@ -190,13 +202,13 @@ export function buildDataset({ generatedAt, cfk, lb, cfi, lbDetails = {}, aliase
     mergeSource(brands, 'cfi', cfi, cfiEntry, warnings);
     counts.cfi = cfi.items.length;
   }
-  // Reused CFK entries already had their `ignore` Aliases applied, and re-applying one matches by normalized
+  // Reused CFK and Leaping Bunny entries already had their `ignore` Aliases applied, and re-applying one matches by normalized
   // name, so it could drop a different entry (an ignored "Muji" would take "MUJI" with it).
-  const ignore = (aliases?.ignore ?? []).filter((ref) => !(cfkStale && ref?.source === 'cfk'));
+  const ignore = (aliases?.ignore ?? []).filter((ref) => !((cfkStale && ref?.source === 'cfk') || (lbStale && ref?.source === 'lb')));
   applyAliases(brands, { ...aliases, ignore }, warnings);
   const sortLink = (b) => SOURCES.map((s) => b.sources[s.key]?.link).find(Boolean) ?? '';
   brands.sort((a, b) => a.key.localeCompare(b.key) || sortLink(a).localeCompare(sortLink(b)));
-  const dataset = { generated_at: generatedAt, counts, ...(cfkStale && { cfk_stale: cfkStale }), brands };
+  const dataset = { generated_at: generatedAt, counts, ...(cfkStale && { cfk_stale: cfkStale }), ...(lbStale && { lb_stale: lbStale }), brands };
   return { dataset, warnings };
 }
 

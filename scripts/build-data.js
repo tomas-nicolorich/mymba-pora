@@ -37,7 +37,7 @@ try {
     },
     write: ({ dataset, cache }) => {
       mkdirSync(new URL('../data/', import.meta.url), { recursive: true });
-      saveCache(cache);
+      if (cache) saveCache(cache);
       writeFileSync(new URL('../data/dataset.json', import.meta.url), JSON.stringify(dataset) + '\n');
       log(`wrote data/dataset.json: ${dataset.brands.length} brands`);
     },

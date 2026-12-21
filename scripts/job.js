@@ -1,7 +1,8 @@
 // The data job with safety rails: fetch every Source, validate, and only then hand the result to `write`.
 // Any problem throws, so the caller exits non-zero and nothing (dataset or cache) is written.
 import { SOURCES, SOURCE_LABELS } from '../src/labels.js';
-import { buildDataset, reuseCfk, CFK_PRIVATE_CODE } from './build-dataset.js';
+import { buildDataset, reuseCfk, reuseLb, CFK_PRIVATE_CODE } from './build-dataset.js';
+import { LB_ENDPOINT_MISSING_CODE } from './fetch-lb.js';
 
 const FIRST_RUN_MINIMUM_COUNTS = { cfk: 1300, lb: 2000, cfi: 350 };
 export const FIRST_RUN_MINIMUMS = Object.fromEntries(SOURCES.map((s) => [s.key, FIRST_RUN_MINIMUM_COUNTS[s.key]]));
@@ -40,18 +41,26 @@ export async function runJob({ fetchers, loadPrevious, loadAliases, refreshDetai
         log(`warning: ${CFK_PRIVATE_CODE}: Cruelty-Free Kitty's API now requires authentication (${err.message}). Reusing its data from ${reused.reused[0].fetched_at.slice(0, 10)}, which is stale.`);
         continue;
       }
+      // Leaping Bunny's brand list endpoint returns 404: keep its entries from the previous dataset.
+      const reusedLb = source === 'lb' && err.status === 404 && err.code === LB_ENDPOINT_MISSING_CODE ? reuseLb(previous) : null;
+      if (reusedLb) {
+        raw.lb = reusedLb;
+        log(`warning: ${LB_ENDPOINT_MISSING_CODE}: Leaping Bunny's brand list endpoint is missing (${err.message}). Reusing its data from ${reusedLb.reused.map((e) => e.fetched_at).sort()[0].slice(0, 10)}, which is stale.`);
+        continue;
+      }
       throw new Error(`${SOURCE_LABELS[source]} fetch failed: ${err.message}`);
     }
   }
-  const lbDetails = await refreshDetails(raw.lb);
+  // Reused Leaping Bunny entries carry their cached details; there is no brand list to refresh them against.
+  const lbDetails = raw.lb.reused ? null : await refreshDetails(raw.lb);
   const { dataset, warnings } = buildDataset({
     generatedAt: new Date().toISOString(),
     ...raw,
-    lbDetails,
+    lbDetails: lbDetails ?? {},
     aliases: loadAliases(),
   });
   checkCounts(dataset.counts, previous?.counts ?? null, minimums);
   for (const w of warnings) log(`warning: ${w}`);
-  write({ dataset, cache: lbDetails });
+  write({ dataset, ...(lbDetails && { cache: lbDetails }) });
   return dataset;
 }

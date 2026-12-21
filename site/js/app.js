@@ -138,6 +138,17 @@ input.addEventListener('keydown', (e) => {
 });
 input.addEventListener('blur', () => { matches = []; renderSuggestions(); });
 
+// Footer notice for Sources whose data we could not refresh (Spanish, like the rest of the site).
+function staleNotice(dataset) {
+  const { cfk_stale: cfk, lb_stale: lb } = dataset;
+  if (cfk && lb) {
+    return `Los datos de Cruelty-Free Kitty son del ${fmtDate(cfk.data_date)} y los de Leaping Bunny del ${fmtDate(lb.data_date)}: no pudimos actualizarlos.`;
+  }
+  if (cfk) return `Los datos de Cruelty-Free Kitty son del ${fmtDate(cfk.data_date)}: dejó de publicarlos y no pudimos actualizarlos.`;
+  if (lb) return `Los datos de Leaping Bunny son del ${fmtDate(lb.data_date)}: no pudimos actualizarlos.`;
+  return '';
+}
+
 async function init() {
   try {
     const res = await fetch('../data/dataset.json');
@@ -146,9 +157,10 @@ async function init() {
     brands = dataset.brands;
     fuse = new Fuse(brands, { keys: ['key'], threshold: 0.3, ignoreLocation: true, minMatchCharLength: 2 });
     $('updated').textContent = `Datos actualizados: ${fmtDate(dataset.generated_at)}`;
-    if (dataset.cfk_stale) {
-      $('cfk-stale').textContent = `Los datos de Cruelty-Free Kitty son del ${fmtDate(dataset.cfk_stale.data_date)}: dejó de publicarlos y no pudimos actualizarlos.`;
-      $('cfk-stale').hidden = false;
+    const stale = staleNotice(dataset);
+    if (stale) {
+      $('stale').textContent = stale;
+      $('stale').hidden = false;
     }
   } catch {
     status.hidden = false;
